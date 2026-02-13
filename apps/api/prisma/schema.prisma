@@ -1,0 +1,134 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum MembershipRole {
+  STUDENT
+  INSTRUCTOR
+  COURSE_ADMIN
+}
+
+enum InviteStatus {
+  PENDING
+  ACCEPTED
+  EXPIRED
+  REVOKED
+}
+
+model Organization {
+  id          String   @id @default(cuid())
+  name        String
+  slug        String   @unique
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  users       User[]
+  courses     Course[]
+  invites     Invite[]
+  auditLogs   AuditLog[]
+}
+
+model User {
+  id                String             @id @default(cuid())
+  email             String             @unique
+  firstName         String?
+  lastName          String?
+  organizationId    String?
+  organization      Organization?      @relation(fields: [organizationId], references: [id])
+  memberships       CourseMembership[]
+  invitesSent       Invite[]           @relation("InviteCreatedBy")
+  createdCourses    Course[]           @relation("CourseCreatedBy")
+  magicLinkTokens   MagicLinkToken[]
+  auditLogs         AuditLog[]
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+}
+
+model Course {
+  id                String             @id @default(cuid())
+  organizationId    String
+  organization      Organization       @relation(fields: [organizationId], references: [id])
+  code              String
+  title             String
+  term              String?
+  createdByUserId   String
+  createdByUser     User               @relation("CourseCreatedBy", fields: [createdByUserId], references: [id])
+  memberships       CourseMembership[]
+  invites           Invite[]
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+
+  @@unique([organizationId, code])
+}
+
+model CourseMembership {
+  id          String         @id @default(cuid())
+  courseId    String
+  userId      String
+  role        MembershipRole
+  createdAt   DateTime       @default(now())
+
+  course      Course         @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  user        User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([courseId, userId])
+  @@index([userId])
+}
+
+model Invite {
+  id              String       @id @default(cuid())
+  organizationId  String
+  courseId        String?
+  email           String
+  role            MembershipRole
+  tokenHash       String       @unique
+  status          InviteStatus @default(PENDING)
+  expiresAt       DateTime
+  acceptedAt      DateTime?
+  createdByUserId String?
+  createdByUser   User?        @relation("InviteCreatedBy", fields: [createdByUserId], references: [id])
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  course          Course?      @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@index([email])
+}
+
+model MagicLinkToken {
+  id          String   @id @default(cuid())
+  userId      String
+  tokenHash   String   @unique
+  expiresAt   DateTime
+  usedAt      DateTime?
+  createdAt   DateTime @default(now())
+
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model AuditLog {
+  id              String      @id @default(cuid())
+  organizationId  String?
+  userId          String?
+  action          String
+  entityType      String
+  entityId        String?
+  metadata        Json?
+  ipAddress       String?
+  userAgent       String?
+  createdAt       DateTime    @default(now())
+
+  organization    Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  user            User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId])
+  @@index([entityType, entityId])
+  @@index([createdAt])
+}
